@@ -447,6 +447,8 @@ function launch(mode) {
   nextPrint = Date.now() + 5000;
   stage.hidden = false;
   stage.className = preview ? "preview" : "";
+  // Move the show outside the wizard before hiding its preview container.
+  if (!preview) document.body.append(stage);
   main.hidden = !preview;
   size();
   canvas.style.opacity = 0;
