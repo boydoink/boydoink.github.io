@@ -1,6 +1,11 @@
 const main = $("main"),
   base = location.href.split("#")[0],
-  uid = () => crypto.randomUUID(),
+  uid = () =>
+    crypto.randomUUID?.() ||
+    "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+      const n = crypto.getRandomValues(new Uint8Array(1))[0] & 15;
+      return (c === "x" ? n : 8 | (n & 3)).toString(16);
+    }),
   params = new URLSearchParams(location.hash.slice(1));
 let room = params.get("r"),
   key = params.get("k"),
@@ -13,7 +18,17 @@ let room = params.get("r"),
   busy = false,
   lastCmd = "",
   toastTimer;
-let device = localStorage.device || (localStorage.device = uid());
+let device = uid();
+try {
+  device = localStorage.device || (localStorage.device = device);
+} catch {}
+function savedHost() {
+  try {
+    return localStorage.host;
+  } catch {
+    return "";
+  }
+}
 let zone = Intl.DateTimeFormat().resolvedOptions().timeZone,
   year = new Date().getFullYear() + 1;
 let cfg = {
@@ -100,8 +115,8 @@ function home() {
  <article><h1>New Year’s Eve</h1>
  <div class="clock">${["Days", "Hours", "Minutes", "Seconds"].map((u) => "<div><span></span>" + u + "</div>").join("")}</div>
  <nav><button class="hot" onclick="wizard(0)">${icon("M12 5v14M5 12h14")}Create a celebration</button>
- <button onclick="demo()">${icon("M7 4l13 8-13 8z")}demo</button></nav>
- ${endpoint ? btn("Join a celebration", "join(false)", "flat") + btn("View memories", "join(true)", "flat") + (localStorage.host ? btn("Resume celebration", "go(localStorage.host)", "flat") : "") : ""}</article>
+ <button onclick="demo()">${icon("M7 4l13 8-13 8z")}Try 30s demo</button></nav>
+ ${endpoint ? btn("Join a celebration", "join(false)", "flat") + btn("View memories", "join(true)", "flat") + (savedHost() ? btn("Resume celebration", "go(localStorage.host)", "flat") : "") : ""}</article>
  <footer>${icon("M12 2a10 10 0 1 0 .01 0 M2 12h20 M12 2q-9 10 0 20q9-10 0-20")} ${esc(zone.replaceAll("_", " "))} &nbsp; · &nbsp; Jan 1, ${year}</footer>`,
   );
   function update() {
@@ -147,7 +162,7 @@ function demo() {
         sample: true,
         url: "assets/" + id + ".jpg",
       }));
-  cfg.family = "Family";
+  cfg.family = "The Garcia Family";
   launch("trial");
 }
 function field(k, label, type = "text", opts = []) {
@@ -228,6 +243,73 @@ function uploader(photo = true) {
     '<p id="progress"></p>'
   );
 }
+const linkStore = "countdown.youtube.v1";
+const validVideo = (id) =>
+  typeof id === "string" && /^[A-Za-z0-9_-]{11}$/.test(id);
+let videos = [];
+try {
+  const stored = JSON.parse(localStorage.getItem(linkStore));
+  if (Array.isArray(stored))
+    videos = stored.filter(
+      (v) => validVideo(v?.id) && typeof v.title === "string",
+    );
+} catch {}
+function videoId(raw) {
+  try {
+    const url = new URL(/^https?:\/\//i.test(raw) ? raw : "https://" + raw);
+    const [path, id] = url.pathname.slice(1).split("/");
+    if (["youtu.be", "www.youtu.be"].includes(url.hostname)) return path;
+    if (
+      ![
+        "youtube.com",
+        "www.youtube.com",
+        "m.youtube.com",
+        "music.youtube.com",
+      ].includes(url.hostname)
+    )
+      return null;
+    if (path === "watch") return url.searchParams.get("v");
+    if (["shorts", "live", "embed"].includes(path)) return id;
+  } catch {}
+  return null;
+}
+function renderVideos() {
+  const list = $("#videos");
+  if (!list) return;
+  list.innerHTML = videos
+    .map(
+      ({ id, title }, i) => `<div class="item" style="flex-wrap:wrap">
+ <span style="min-width:80px">${esc(title || id)}</span>
+ <a class="btn" style="padding:10px 14px" href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener noreferrer">Open ↗</a>
+ <button style="padding:10px" onclick="videos.splice(${i},1);saveVideos()">Remove</button></div>`,
+    )
+    .join("");
+}
+function saveVideos() {
+  renderVideos();
+  try {
+    localStorage.setItem(linkStore, JSON.stringify(videos));
+  } catch {
+    notify("Browser storage unavailable. Changes only last in this tab.");
+  }
+}
+function addVideo() {
+  const id = videoId($("#videoUrl").value.trim());
+  if (!validVideo(id)) return notify("Paste a YouTube video link.");
+  if (videos.some((v) => v.id === id))
+    return notify("This video is already saved.");
+  videos.push({ id, title: $("#videoTitle").value.trim() });
+  saveVideos();
+  $("#videoForm").reset();
+}
+const videoForm = `<form id="videoForm" onsubmit="event.preventDefault();addVideo()">
+<h2>YouTube links</h2>
+<small>Saved in this browser. Open songs manually in YouTube.</small>
+<label>Video link<input type="text" inputmode="url" id="videoUrl" placeholder="https://youtu.be/…" required></label>
+<label>Song name (optional)<input id="videoTitle" maxlength="80"></label>
+<button class="hot">Add link</button></form><div id="videos"></div>
+<h2 style="margin-top:32px">Automatic playback</h2>
+<p>Upload audio files for the slideshow and midnight song.</p>`;
 function wizard(i) {
   stopShow();
   document.body.append(stage);
@@ -260,6 +342,7 @@ function wizard(i) {
       '<div id="list"></div>';
   if (i === 2)
     b =
+      videoForm +
       uploader(false) +
       '<div id="list"></div><label>Midnight song<select id="mid" data-key="midnight"></select></label>' +
       f("shuffle", "Shuffle ", "checkbox") +
@@ -320,6 +403,7 @@ function wizard(i) {
       (i < 5 ? btn("Continue", "move(1)", "hot") : "") +
       "</div>",
   );
+  renderVideos();
   refresh();
   if (i === 5) {
     $("#preview").append(stage);
